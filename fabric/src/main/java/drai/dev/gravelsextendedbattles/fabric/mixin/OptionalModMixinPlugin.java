@@ -15,7 +15,8 @@ public class OptionalModMixinPlugin implements IMixinConfigPlugin {
     private static final Map<String, String> OPTIONAL_PACKAGES = Map.of(
             MIXIN_PACKAGE + "megashowdown.", "mega_showdown",
             "drai.dev.gravelsextendedbattles.fabric.mixin.mega_showdown.", "mega_showdown",
-            MIXIN_PACKAGE + "battleextras.", "cobblemon-battle-extras"
+            MIXIN_PACKAGE + "battleextras.", "cobblemon-battle-extras",
+            MIXIN_PACKAGE + "partyextras.", "cobblemon_party_extras"
     );
 
     @Override

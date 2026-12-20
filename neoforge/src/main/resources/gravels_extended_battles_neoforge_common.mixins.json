@@ -12,7 +12,15 @@
     "client.GuiGraphicsMixin",
     "client.TypeIconMixin",
     "client.TypeWidgetMixin",
-    "battleextras.BattleEntityOverlayRendererMixin"
+    "battleextras.BattleEntityOverlayRendererMixin",
+    "battleextras.BattleInfoPanelRendererMixin",
+    "battleextras.BattleStatTabRendererMixin",
+    "battleextras.OpponentInfoSideRendererMixin",
+    "battleextras.PartyInfoSideRendererMixin",
+    "battleextras.TypeChartMixin",
+    "battleextras.WeaknessTooltipRendererMixin",
+    "partyextras.PokemonWeaknessHelperMixin",
+    "partyextras.TeamAnalyzerMixin"
   ],
   "mixins": [
     "BattleManagerMixin",

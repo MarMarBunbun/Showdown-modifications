@@ -23,7 +23,9 @@ public class OptionalModMixinPlugin implements IMixinConfigPlugin {
             MIXIN_PACKAGE + "megashowdown.",
             new OptionalMod("mega_showdown", "com/github/yajatkaul/mega_showdown/MegaShowdown.class"),
             MIXIN_PACKAGE + "battleextras.",
-            new OptionalMod("cobblemon_battle_extras", "name/modid/client/BattleEntityOverlayRenderer.class")
+            new OptionalMod("cobblemon_battle_extras", "name/modid/client/BattleEntityOverlayRenderer.class"),
+            MIXIN_PACKAGE + "partyextras.",
+            new OptionalMod("cobblemon_party_extras", "party/extras/cobblemon/client/gui/PokemonWeaknessHelper.class")
     );
 
     @Override
