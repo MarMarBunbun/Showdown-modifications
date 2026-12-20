@@ -1,7 +1,7 @@
 {
   "required": true,
   "package": "drai.dev.gravelsextendedbattles.fabric.mixin",
-  "plugin": "drai.dev.gravelsextendedbattles.fabric.mixin.MegaShowdownMixinPlugin",
+  "plugin": "drai.dev.gravelsextendedbattles.fabric.mixin.OptionalModMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "minVersion": "0.8",
   "mixins": [

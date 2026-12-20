@@ -25,6 +25,8 @@ dependencies {
 
 //    val midnightlib = "eu.midnightdust:midnightlib:${property("midnightlib_version")}-fabric"
     modImplementation("maven.modrinth:cobblemon-mega-showdown:${property("megashowdown_fabric")}")
+    // Optional compat: only compiled against, never bundled; its mixins apply when it is installed
+    modCompileOnly("maven.modrinth:cobblemon-battle-extras:${property("battle_extras_fabric")}") { isTransitive = false }
 //    modImplementation(midnightlib) {
 //        exclude(
 //            group = "com.terraformersmc",

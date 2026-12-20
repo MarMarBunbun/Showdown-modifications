@@ -6,11 +6,16 @@ import org.spongepowered.asm.mixin.extensibility.*;
 
 import java.util.*;
 
-public class MegaShowdownMixinPlugin implements IMixinConfigPlugin {
+/** Applies the mixins for another mod only when that mod is loaded. */
+public class OptionalModMixinPlugin implements IMixinConfigPlugin {
 
-    private static final Set<String> MEGA_SHOWDOWN_PACKAGES = Set.of(
-            "drai.dev.gravelsextendedbattles.mixin.megashowdown.",
-            "drai.dev.gravelsextendedbattles.fabric.mixin.mega_showdown."
+    private static final String MIXIN_PACKAGE = "drai.dev.gravelsextendedbattles.mixin.";
+
+    /** Mixin package -> the mod id it needs. */
+    private static final Map<String, String> OPTIONAL_PACKAGES = Map.of(
+            MIXIN_PACKAGE + "megashowdown.", "mega_showdown",
+            "drai.dev.gravelsextendedbattles.fabric.mixin.mega_showdown.", "mega_showdown",
+            MIXIN_PACKAGE + "battleextras.", "cobblemon-battle-extras"
     );
 
     @Override
@@ -24,8 +29,10 @@ public class MegaShowdownMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        if (MEGA_SHOWDOWN_PACKAGES.stream().anyMatch(mixinClassName::startsWith)) {
-            return FabricLoader.getInstance().isModLoaded("mega_showdown");
+        for (Map.Entry<String, String> entry : OPTIONAL_PACKAGES.entrySet()) {
+            if (mixinClassName.startsWith(entry.getKey())) {
+                return FabricLoader.getInstance().isModLoaded(entry.getValue());
+            }
         }
 
         return true;
