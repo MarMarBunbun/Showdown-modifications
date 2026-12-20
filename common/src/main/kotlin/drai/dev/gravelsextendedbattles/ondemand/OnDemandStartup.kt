@@ -70,8 +70,8 @@ object OnDemandStartup {
         registryFile = folder.registryFile
         // The window opens only when a code has to be entered; otherwise the download is only logged.
         val prompt = if (dedicated) null else LazySelectionPrompt(::createPrompt) { log.info(it) }
-        val forceProperty = System.getProperty(FORCE_PROPERTY).toBoolean()
-        val force = forceProperty || GEBConfig.forceUpdate
+        // The property downloads everything again once, whatever the site says; the config's forceUpdate follows the site's assets version.
+        val force = System.getProperty(FORCE_PROPERTY).toBoolean()
         val client = ApiClient(userAgent = "GravelsExtendedBattles/${GravelsExtendedBattles.MOD_ID}")
         val runner = OnDemandRunner(
             OnDemandSettings(
@@ -86,12 +86,7 @@ object OnDemandStartup {
                     if (saveConfig("the selection code")) log.info("[on demand] Saved the selection code to {}.", GEBConfig.configFile())
                 },
                 forceUpdate = force,
-                forceUpdateDone = {
-                    if (GEBConfig.forceUpdate) {
-                        GEBConfig.forceUpdate = false
-                        saveConfig("forceUpdate = false")
-                    }
-                },
+                followAssetsVersion = GEBConfig.forceUpdate,
                 implementedTypes = GEBConfig.getImplementedTypes(),
                 knownLang = ::shippedLangKeys,
             ),
@@ -114,13 +109,7 @@ object OnDemandStartup {
                 throw IllegalStateException(outcome.message)
             }
             is OnDemandOutcome.UpToDate -> packDir = outcome.packDir
-            is OnDemandOutcome.Built -> {
-                packDir = outcome.packDir
-                if (GEBConfig.forceUpdate) {
-                    GEBConfig.forceUpdate = false
-                    saveConfig("forceUpdate = false")
-                }
-            }
+            is OnDemandOutcome.Built -> packDir = outcome.packDir
             is OnDemandOutcome.KeptOld -> {
                 log.warn(outcome.reason)
                 packDir = outcome.packDir
