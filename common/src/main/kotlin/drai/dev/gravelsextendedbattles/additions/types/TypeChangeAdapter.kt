@@ -7,7 +7,6 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializationContext
 import com.google.gson.JsonDeserializer
 import com.google.gson.JsonElement
-import java.lang.reflect.Type
 
 object TypeChangeAdapter : JsonDeserializer<TypeChange> {
 
@@ -21,7 +20,7 @@ object TypeChangeAdapter : JsonDeserializer<TypeChange> {
 
     override fun deserialize(
         json: JsonElement,
-        typeOfT: Type,
+        typeOfT: java.lang.reflect.Type,
         context: JsonDeserializationContext
     ): TypeChange? {
         return gson.fromJson(json, TypeChange::class.java)

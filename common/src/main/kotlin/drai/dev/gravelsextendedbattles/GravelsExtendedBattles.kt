@@ -86,7 +86,7 @@ object GravelsExtendedBattles {
     private fun registerCobblemonEventHooks() {
         // First of all, so every other listener of the same event already sees the species as loaded (the timing guard of BanListManager).
         PokemonSpecies.observable.subscribe(Priority.HIGHEST) {
-            BanListManager.speciesLoaded = true
+            BanListManager.onSpeciesLoaded()
         }
         pokemonSpeciesHooks()
         PokemonSpecies.observable.subscribe(Priority.LOWEST) {
@@ -111,7 +111,7 @@ object GravelsExtendedBattles {
 
         TechnicalMachines.observable.subscribe(Priority.LOWEST) {
             MoveSubstitutions.tmsFinished = true
-            MoveSubstitutions.applyMoveSubstitutions()
+            MoveSubstitutions.applyChanges()
         }
 
         observable.subscribe(Priority.LOWEST) {
@@ -136,33 +136,10 @@ object GravelsExtendedBattles {
     }
 
     private fun pokemonSpeciesHooks() {
+        // The changes to species are parsed and applied once the species are loaded (see SpeciesChangeRegistry).
         PokemonSpecies.observable.subscribe(Priority.LOWEST) {
-            AdditionalEvolutions.speciesFinished = true
-            AdditionalEvolutions.applyAdditionalEvolutions()
-        }
-        PokemonSpecies.observable.subscribe(Priority.LOWEST) {
-            TypeChanges.speciesFinished = true
-            TypeChanges.applyTypeChanges()
-        }
-        PokemonSpecies.observable.subscribe(Priority.LOWEST) {
-            MoveAdditions.speciesFinished = true
-            MoveAdditions.applyMoveAdditions()
-        }
-        PokemonSpecies.observable.subscribe(Priority.LOWEST) {
-            AbilityChanges.speciesFinished = true
-            AbilityChanges.applyAbilityChanges()
-        }
-        PokemonSpecies.observable.subscribe(Priority.LOWEST) {
-            DropChanges.speciesFinished = true
-            DropChanges.applyDropChanges()
-        }
-        PokemonSpecies.observable.subscribe(Priority.LOWEST) {
-            PreEvolutionChanges.speciesFinished = true
-            PreEvolutionChanges.applyPreEvolutionChanges()
-        }
-        PokemonSpecies.observable.subscribe(Priority.LOWEST) {
-            MoveSubstitutions.speciesFinished = true
-            MoveSubstitutions.applyMoveSubstitutions()
+            listOf(AdditionalEvolutions, TypeChanges, MoveAdditions, AbilityChanges, DropChanges, PreEvolutionChanges, MoveSubstitutions)
+                .forEach { it.onSpeciesFinished() }
         }
         PokemonSpecies.observable.subscribe(Priority.LOWEST) {
             speciesFinished = true

@@ -82,10 +82,40 @@ object SpeciesManager {
             // The base form's evolutions are the species' own set; another form without evolutions of its own gets a set of its own.
             val evolutions = if (target.isBase) target.species.evolutions else target.form.evolutions
             for (evolution in additionalEvolution.evolution) {
+                // An evolution into a Pokemon this game does not have (left out, banned, or never added) could never complete.
+                if (!resultExists(evolution.result)) {
+                    GravelsExtendedBattles.LOGGER.debug(
+                        "Skipped the additional evolution {} of {}: {} does not exist.",
+                        evolution.id, additionalEvolution.recipient.originalString, evolution.result.originalString,
+                    )
+                    continue
+                }
                 if (evolutions.none { it.id == evolution.id }) evolutions.add(evolution)
             }
             if (!target.isBase) (target.form as FormDataAccessor).setEvolutions(evolutions)
+            // What a Pokemon of that form actually evolves by: the form Cobblemon gives it for those aspects.
+            val used = target.species.getForm(target.form.aspects.toSet())
+            GravelsExtendedBattles.LOGGER.debug(
+                "Additional evolutions of {} ({}): {}. A Pokemon of it uses form {}{}, which evolves by {}",
+                additionalEvolution.recipient.originalString, target.form.name, additionalEvolution.evolution.map { "${it.id} -> ${it.result.originalString} (species ${it.result.species})" },
+                used.name, if (used === target.form) "" else " (not the form changed)", used.evolutions.map { it.id },
+            )
         }
+    }
+
+    /** Whether the species [result] names is loaded, with a form that has every aspect it asks for (`dodrio hoennian`). */
+    private fun resultExists(result: PokemonProperties): Boolean {
+        val name = result.species ?: return false
+        val species = try {
+            PokemonSpecies.getByIdentifier(name.asIdentifierDefaultingNamespace())
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        // As in [resolve]: when an aspect is not known as one, the words after the name still say which form is meant.
+        val words = result.originalString.split(' ').drop(1).filter { it.isNotBlank() && '=' !in it }.map { it.lowercase() }.toSet()
+        val aspects = result.aspects.map { it.lowercase() }.toSet().ifEmpty { words }
+        if (aspects.isEmpty()) return true
+        return (species.forms + species.standardForm).any { form -> form.aspects.map { it.lowercase() }.containsAll(aspects) }
     }
 
     fun processAbilityChanges(abilityChanges: Collection<AbilityChange>) {

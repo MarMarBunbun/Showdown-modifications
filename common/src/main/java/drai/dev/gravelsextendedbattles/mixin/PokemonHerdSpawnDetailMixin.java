@@ -30,6 +30,9 @@ public class PokemonHerdSpawnDetailMixin {
             this.filtered = true;
         }
 
-        cir.setReturnValue(!this.herdablePokemon.isEmpty());
+        // Only an emptied herd is decided here; otherwise Cobblemon's own validation runs as usual.
+        if (this.herdablePokemon.isEmpty()) {
+            cir.setReturnValue(false);
+        }
     }
 }

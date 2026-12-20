@@ -33,6 +33,7 @@ import net.minecraft.world.item.trading.ItemCost
 import net.minecraft.world.item.trading.MerchantOffer
 import java.util.*
 import java.util.concurrent.CompletableFuture
+import com.cobblemon.mod.common.util.cobblemonResource
 import java.util.concurrent.Executor
 import java.util.function.Consumer
 
@@ -52,6 +53,8 @@ object GravelsExtendedBattlesImpl: ModInitializer {
             ResourceManagerHelperImpl.registerBuiltinResourcePack(id, subPath, mod, it.displayName, resourcePackActivationType)
         }
         GEBCreativeTabs.initCreativeTabs()
+        // GEB's data (the changes to species, see SpeciesChangeRegistry) loads after Cobblemon's.
+        ResourceManagerHelper.get(PackType.SERVER_DATA).registerReloadListener(GEBReloadListener)
         registerSelectionSync()
         // The dig-site loot of the downloaded pack (and the fossils GEB itself adds) joins the loot tables as they load.
         net.fabricmc.fabric.api.loot.v3.LootTableEvents.MODIFY.register { key, tableBuilder, _, _ ->
@@ -134,7 +137,7 @@ object GravelsExtendedBattlesImpl: ModInitializer {
     object GEBReloadListener: IdentifiableResourceReloadListener {
         private val identifier = gravelmonResource("data_resources")
         private val reloader = GEBDataProvider.SimpleResourceReloader(PackType.SERVER_DATA)
-        private val dependencies: Collection<ResourceLocation> = emptyList()
+        private val dependencies: Collection<ResourceLocation> = listOf(cobblemonResource("data_resources"))
         override fun reload(synchronizer: PreparableReloadListener.PreparationBarrier, manager: ResourceManager, prepareProfiler: ProfilerFiller, applyProfiler: ProfilerFiller, prepareExecutor: Executor, applyExecutor: Executor): CompletableFuture<Void> = this.reloader.reload(synchronizer, manager, prepareProfiler, applyProfiler, prepareExecutor, applyExecutor)
 
         override fun getFabricId(): ResourceLocation = this.identifier

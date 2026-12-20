@@ -84,6 +84,9 @@ object GEBConfig {
      */
     @JvmStatic
     fun load() {
+        // GEB loads its config very early (from the ResourcePackManager mixin), before anything else has made the config folder
+        // on a fresh instance; nightconfig's CREATE_EMPTY does not create parent folders, so make it here.
+        Files.createDirectories(CONFIG_PATH.toAbsolutePath().parent)
         config = buildConfig()
 
         try {

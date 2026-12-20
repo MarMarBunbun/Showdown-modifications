@@ -9,10 +9,12 @@ class SpeciesExistenceTest {
     private val species = mapOf(
         "absol" to listOf(emptySet(), setOf("epoch"), setOf("epoch", "mega")),
         "arctusk" to listOf(emptySet<String>()),
+        "vulpix" to listOf(emptySet(), setOf("alolan")),
     )
+    private val formAspects = species.values.flatten().flatten().toSet()
 
     private fun exists(loaded: Boolean, name: String?, vararg aspects: String) =
-        SpeciesExistence.exists(loaded, name, aspects.toSet()) { species[it] }
+        SpeciesExistence.exists(loaded, name, aspects.toSet(), formAspects) { species[it] }
 
     @Test
     fun beforeTheSpeciesHaveLoaded_EverythingExists_SoNothingIsRemovedEarly() {
@@ -39,6 +41,14 @@ class SpeciesExistenceTest {
         assertTrue(exists(true, "absol", "mega"))
         assertFalse(exists(true, "absol", "alolan"))
         assertFalse(exists(true, "arctusk", "epoch"))
+    }
+
+    @Test
+    fun aspectsThatAreNoFormAnywhere_AreNotJudged_SoAlphaSpawnsSurvive() {
+        assertTrue(exists(true, "arctusk", "alpha"))
+        assertTrue(exists(true, "absol", "alpha", "epoch"))
+        assertFalse(exists(true, "absol", "alpha", "alolan"))
+        assertFalse(exists(true, "ghostmon", "alpha"))
     }
 
     @Test

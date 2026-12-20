@@ -39,9 +39,20 @@ class GoldenFilesTest {
         val text = GZIPInputStream(Files.newInputStream(dir!!.resolve("expected.json.gz"))).use { String(it.readBytes(), Charsets.UTF_8) }
         val root = JsonText.parseStrict(text).asJsonObject.getAsJsonObject(variant)
         return Expected(
-            root.getAsJsonObject("files").entrySet().associate { it.key to it.value },
+            root.getAsJsonObject("files").entrySet().associate { it.key to withRepairedIds(it.value) },
             root.getAsJsonObject("lang").entrySet().associate { it.key to it.value.asString },
         )
+    }
+
+    /** The Mod's files hold some broken evolution ids (`_sandridger alolan`) that the builder repairs ([SpeciesFileBuilder.withRepairedIds]). */
+    private fun withRepairedIds(element: JsonElement): JsonElement = when {
+        element.isJsonObject -> {
+            val copy = JsonObject()
+            element.asJsonObject.entrySet().forEach { (key, value) -> copy.add(key, withRepairedIds(value)) }
+            SpeciesFileBuilder.withRepairedIds(copy)
+        }
+        element.isJsonArray -> JsonTrees.array(element.asJsonArray.map(::withRepairedIds))
+        else -> element
     }
 
     private fun built(rules: RulesVariant): Pair<Map<String, JsonElement>, Map<String, String>> {

@@ -57,10 +57,11 @@ object PackDataBuilder {
         val kept: List<JsonObject> = DexNumbers.assign(species.forms.filter { JsonTrees.string(it, "formId") !in disabledIds }, species.gamePriorities)
             .map { TwinNames.apply(it, names) }
 
-        fun nameOf(form: JsonObject) = JsonTrees.obj(form, "species")?.let { JsonTrees.string(it, "name") }?.lowercase()
-        val keptNames = kept.mapNotNull(::nameOf).toSet()
-        val leftOut = species.forms.filter { JsonTrees.string(it, "formId") in disabledIds }
-            .map { TwinNames.apply(it, names) }.mapNotNull(::nameOf).toSet() - keptNames
+        // Left out as the files are built: with the twin species renamed, as the kept forms are.
+        val leftOut = SpeciesFileBuilder.leftOutOf(
+            species.forms.map { TwinNames.apply(it, names) },
+            disabledIds.map { TwinNames.renamedFormId(it, names) }.toSet(),
+        )
         val speciesBuilt = SpeciesFileBuilder.build(kept, rules, leftOut, implementedTypes)
         val starters = TwinNames.starters(ExtrasBuilder.filterStarters(games.games, selection.g.toSet(), enabledIds), names)
         val extrasBuilt = ExtrasBuilder.build(kept, starters, species.gamePriorities, rules, leftOut, implementedTypes)
@@ -77,7 +78,11 @@ object PackDataBuilder {
             it.putAll(extrasBuilt.lang)
             it.putAll(FormLangBuilder.build(extrasBuilt.files, speciesBuilt.lang, knownLang + it.keys, games.aspects.associate { aspect -> aspect.id to aspect.label }))
         }
-        if (lang.isNotEmpty()) files[SpeciesFileBuilder.LANG_PATH] = JsonTrees.renderFile(JsonTrees.obj(*lang.map { it.key to JsonTrees.text(it.value) }.toTypedArray()))
+        if (lang.isNotEmpty()) files[SpeciesFileBuilder.LANG_PATH] = langFile(lang)
+        // Dex entries in other languages: Minecraft takes them from that language's file, and English (the fallback) from the one above.
+        for ((locale, entries) in speciesBuilt.translations) {
+            if (entries.isNotEmpty()) files[SpeciesFileBuilder.langPath(locale)] = langFile(java.util.TreeMap(entries))
+        }
 
         return Result(
             files,
@@ -89,6 +94,9 @@ object PackDataBuilder {
             resolved.unknownForms,
         )
     }
+
+    private fun langFile(entries: Map<String, String>) =
+        JsonTrees.renderFile(JsonTrees.obj(*entries.map { it.key to JsonTrees.text(it.value) }.toTypedArray()))
 
     /** The parsed JSON of a built file, for tests and for validation before the swap. */
     fun parse(text: String): JsonElement = JsonText.parseStrict(text)

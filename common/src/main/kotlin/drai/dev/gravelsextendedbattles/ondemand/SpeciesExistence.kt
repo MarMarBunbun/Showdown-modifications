@@ -14,15 +14,24 @@ object SpeciesExistence {
      * @param species the species the properties name (`cobblemon:absol`, `absol`), or null when they name none (a random Pokemon)
      * @param aspects the aspects the properties ask for (`epoch`)
      * @param formsOf the aspect sets of every form of a species (a form with no aspects is the standard one), or null when the species does not exist
+     * @param formAspects every aspect some form of some loaded species carries. An asked aspect outside it is not a form (another mod's
+     *   marker such as `alpha`, a gender or a seasonal tag), so it says nothing about whether the form exists and is not judged.
      */
-    fun exists(loaded: Boolean, species: String?, aspects: Set<String>, formsOf: (String) -> List<Set<String>>?): Boolean {
+    fun exists(
+        loaded: Boolean,
+        species: String?,
+        aspects: Set<String>,
+        formAspects: Set<String>,
+        formsOf: (String) -> List<Set<String>>?,
+    ): Boolean {
         if (!loaded) return true
         if (species == null) return true
         val name = species.substringAfter(':').lowercase()
         if (name == "random" || name.isEmpty()) return true
         val forms = formsOf(name) ?: return false
-        if (aspects.isEmpty()) return true
-        // A form exists when it carries every aspect the Pokemon asks for.
-        return forms.any { it.containsAll(aspects) }
+        val formAspectsAsked = aspects.filterTo(HashSet()) { it in formAspects }
+        if (formAspectsAsked.isEmpty()) return true
+        // A form exists when it carries every form aspect the Pokemon asks for.
+        return forms.any { it.containsAll(formAspectsAsked) }
     }
 }

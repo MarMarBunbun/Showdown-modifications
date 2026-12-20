@@ -90,14 +90,18 @@ object ItemFilesBuilder {
         return named
     }
 
+    /**
+     * The items a form names, its addition's and its herd members' drops. With [leftOut] ([SpeciesFileBuilder.leftOutOf]) the evolutions
+     * into a left-out species or form, and the drops only they needed, are not counted: the built species files do not have them.
+     */
     private fun itemsUsedBy(form: JsonObject, leftOut: Set<String> = emptySet()): List<String> {
         fun built(data: JsonObject?) = data?.let { SpeciesFileBuilder.withoutLeftOutEvolutions(it, leftOut) }
-        val additions = built(JsonTrees.obj(form, "addition")?.let { JsonTrees.obj(it, "additions") })
+        val additions = JsonTrees.obj(form, "addition")?.let { JsonTrees.obj(it, "additions") }
         val herd = JsonTrees.objects(form, "spawns").flatMap { spawn ->
             val entry = JsonTrees.obj(spawn, "entry") ?: return@flatMap emptyList()
             JsonTrees.objects(entry, "herdablePokemon").flatMap { dropTable(it.get("dropTable")) }
         }
-        return itemsNamedBy(built(JsonTrees.obj(form, "species"))) + itemsNamedBy(additions) + herd
+        return itemsNamedBy(built(JsonTrees.obj(form, "species"))) + itemsNamedBy(built(additions)) + herd
     }
 
     private fun gravelmonId(name: String): String = if (':' in name) name else "gravelmon:$name"
@@ -131,7 +135,10 @@ object ItemFilesBuilder {
         return ids.toList()
     }
 
-    /** Port of `neededItems`: [forms] are the species download's forms, [enabled] the enabled form ids. */
+    /**
+     * Port of `neededItems`: [forms] are the species download's forms, [enabled] the enabled form ids. A vanilla form (`source: cobblemon`)
+     * is always there, so what its addition uses counts too; an evolution into a form the selection leaves out does not.
+     */
     fun neededItems(items: List<SiteItem>, forms: List<JsonObject>, enabled: Set<String>): Set<String> {
         val live = items.filter { !it.retired }.associateBy { it.id }
         val usedByAny = hashSetOf<String>()
@@ -139,16 +146,13 @@ object ItemFilesBuilder {
         fun need(id: String) {
             if (id in live) needed += id
         }
-
-        // What nothing may evolve into, as the species files are built (`PackDataBuilder`): the species whose forms are all left out.
         fun isVanilla(form: JsonObject) = JsonTrees.string(form, "source") == "cobblemon"
-        fun nameOf(form: JsonObject) = JsonTrees.obj(form, "species")?.let { JsonTrees.string(it, "name") }?.lowercase()
-        val (disabled, kept) = forms.partition { !isVanilla(it) && JsonTrees.string(it, "formId") !in enabled }
-        val leftOut = disabled.mapNotNull(::nameOf).toSet() - kept.mapNotNull(::nameOf).toSet()
+        val disabledIds = forms.filter { !isVanilla(it) }.mapNotNull { JsonTrees.string(it, "formId") }.filter { it !in enabled }.toSet()
+        val leftOut = SpeciesFileBuilder.leftOutOf(forms, disabledIds)
 
         for (form in forms) {
             val formId = JsonTrees.string(form, "formId") ?: continue
-            itemsUsedBy(form).forEach { usedByAny += it }
+            usedByAny += itemsUsedBy(form)
             // A vanilla form is always there, so the items its addition uses (Slowpoke's tail) are needed whatever the selection; an
             // evolution into a left-out species is not built, so neither is what only it uses.
             if (formId in enabled || isVanilla(form)) {

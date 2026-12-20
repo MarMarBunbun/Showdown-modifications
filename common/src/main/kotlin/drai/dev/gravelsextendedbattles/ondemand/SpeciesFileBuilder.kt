@@ -20,6 +20,8 @@ import com.google.gson.JsonObject
  *   (drops, pre-evolution, base stats) is not applied. For one of Gravelmon's own Pokemon the file has every file level field but `moves`.
  * - `data/<namespace>/spawn_pool_world/<file>.json`: the spawn entries of that file in `ord` order.
  * - the `lang` entries: `cobblemon.species.<key>` for every entry a species form carries.
+ * - the [Built.translations]: the same for the dex entries in other languages (`translations`, by Minecraft locale), with the
+ *   Spanish ones also under every [SPANISH_VARIANTS] locale that has none of its own (`localeEntries` on the site).
  */
 object SpeciesFileBuilder {
     const val SPECIES_FOLDER = "data/cobblemon/species"
@@ -29,8 +31,17 @@ object SpeciesFileBuilder {
     /** The language file the species entries (and the starter titles) are written into; Minecraft merges it with the Mod's. */
     const val LANG_PATH = "assets/cobblemon/lang/en_us.json"
 
+    /** The language file of [locale]: where the dex entries translated to it are written. */
+    fun langPath(locale: String) = "assets/cobblemon/lang/$locale.json"
+
+    /** The locales the Mod ships Spanish in besides `es_es`: Minecraft falls back from them to `en_us`, never to `es_es`. */
+    val SPANISH_VARIANTS = listOf("es_ar", "es_cl", "es_co", "es_mx", "es_pe", "es_ve")
+    private const val SPANISH = "es_es"
+
+    private val LOCALE = Regex("^[a-z]{2,3}_[a-z]{2,3}$")
+
     /** The attributes of a species item that are not fields of the Cobblemon file (`RESERVED_FIELDS`). */
-    private val RESERVED = setOf("pk", "sk", "formId", "addedByGame", "source", "revision", "origin", "catalogue", "lang", "cpk", "csk", "bpk", "bsk")
+    private val RESERVED = setOf("pk", "sk", "formId", "addedByGame", "source", "revision", "origin", "catalogue", "lang", "translations", "cpk", "csk", "bpk", "bsk")
 
     /** Fields of the item that are not fields of the Cobblemon file either: never written as they are (`OVERLAY_FIELDS`). */
     private val OVERLAY = setOf("rebalanced", "fossil", "mega", "moveAdditions")
@@ -50,6 +61,8 @@ object SpeciesFileBuilder {
         val files: Map<String, JsonElement>,
         /** The `cobblemon.species.*` entries the forms carry. */
         val lang: Map<String, String>,
+        /** The `cobblemon.species.*` dex entries in other languages, by Minecraft locale (never `en_us`, which [lang] is). */
+        val translations: Map<String, Map<String, String>>,
         /** Things that are wrong in the data itself (two forms that disagree about one language key). */
         val problems: List<String>,
         /** Forms that were left out because the file they belong in has no enabled base. */
@@ -92,6 +105,33 @@ object SpeciesFileBuilder {
         return result.trim().substringAfter(':').substringBefore(' ').lowercase()
     }
 
+    /** `name aspect1 aspect2` of a properties text, lower case with the aspects sorted and `key=value` properties left out: how a form is named in a `result`. */
+    fun formKey(properties: String): String {
+        val words = properties.trim().substringAfter(':').lowercase().split(' ').filter { it.isNotEmpty() && '=' !in it }
+        return (words.take(1) + words.drop(1).sorted()).joinToString(" ")
+    }
+
+    /**
+     * What nothing may evolve into, given the download's [forms] and the [disabledIds] among them: the names (lower case) of the species
+     * whose forms are all disabled, and the [formKey] of each disabled form with aspects that no kept form shares (a regional variant of a
+     * species that is kept, like `vaporeon delta`).
+     */
+    fun leftOutOf(forms: List<JsonObject>, disabledIds: Set<String>): Set<String> {
+        val (disabled, kept) = forms.partition { JsonTrees.string(it, "formId") in disabledIds }
+        fun nameOf(form: JsonObject) = JsonTrees.obj(form, "species")?.let { JsonTrees.string(it, "name") }?.lowercase()
+        fun keyOf(form: JsonObject) = JsonTrees.string(form, "formId")?.let { formKey(ExtrasBuilder.propertiesOfForm(it)) }?.takeIf { ' ' in it }
+        return (disabled.mapNotNull(::nameOf).toSet() - kept.mapNotNull(::nameOf).toSet()) +
+            (disabled.mapNotNull(::keyOf).toSet() - kept.mapNotNull(::keyOf).toSet())
+    }
+
+    /** Whether an evolution leads to a species or a form in [leftOut] ([leftOutOf]). */
+    fun leadsToLeftOut(evolution: JsonElement, leftOut: Set<String>): Boolean {
+        val species = resultSpecies(evolution) ?: return false
+        if (species in leftOut) return true
+        val result = JsonTrees.string(evolution.asJsonObject, "result") ?: return false
+        return formKey(result) in leftOut
+    }
+
     /** The items an evolution needs: the item it is triggered with (`requiredContext`) and the held items it asks for (`held_item` requirements). */
     private fun itemsOf(evolution: JsonElement): Set<String> {
         val obj = evolution.takeIf { it.isJsonObject }?.asJsonObject ?: return emptySet()
@@ -103,14 +143,45 @@ object SpeciesFileBuilder {
     }
 
     /**
-     * [fields] without the evolutions into a species in [leftOut]: a vanilla species that gets evolutions from the Mod (an addition) would otherwise
+     * [fields] without the evolutions into a species or form in [leftOut] ([leadsToLeftOut]): a vanilla species that gets evolutions from the Mod (an addition) would otherwise
      * evolve into species this player does not have. The field is removed when none is left. The drops that only served the removed evolutions
      * (the item they are triggered with or hold) go with them, unless an evolution that stays still needs that item.
+     *
+     * Every species file and addition passes through here, so the evolution ids are repaired here too ([withRepairedIds]).
      */
-    fun withoutLeftOutEvolutions(fields: JsonObject, leftOut: Set<String>): JsonObject {
+    fun withoutLeftOutEvolutions(fields: JsonObject, leftOut: Set<String>): JsonObject = withRepairedIds(withoutLeftOut(fields, leftOut))
+
+    /** The site's ids are `<species>_<result>` and may hold spaces (`ralts_kirlia fabelian`); a broken one is missing or lost its species. */
+    private fun isSoundId(id: String?) = id != null && id.isNotBlank() && !id.startsWith("_")
+
+    /**
+     * [fields] with every broken evolution id repaired. Some stored ids lost the name of the Pokemon they evolve from
+     * (`_sandridger alolan`); one of those becomes `sandridger_alolan`, and an id that is missing is made from the result. Ids stay unique
+     * within the list.
+     */
+    fun withRepairedIds(fields: JsonObject): JsonObject {
+        val evolutions = JsonTrees.list(fields, "evolutions") ?: return fields
+        fun idOf(element: JsonElement) = element.takeIf { it.isJsonObject }?.asJsonObject?.let { JsonTrees.string(it, "id") }
+        if (evolutions.all { element -> !element.isJsonObject || isSoundId(idOf(element)) }) return fields
+        fun clean(text: String) = text.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+        val taken = evolutions.mapNotNull(::idOf).filter(::isSoundId).toMutableSet()
+        val repaired = evolutions.map { element ->
+            val evolution = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@map element
+            val id = idOf(evolution)
+            if (isSoundId(id)) return@map evolution
+            val base = clean(id ?: "").ifEmpty { clean(JsonTrees.string(evolution, "result")?.substringAfter(':') ?: "") }.ifEmpty { "evolution" }
+            var unique = base
+            var n = 2
+            while (!taken.add(unique)) unique = "${base}_${n++}"
+            evolution.deepCopy().also { it.addProperty("id", unique) }
+        }
+        return fields.deepCopy().also { it.add("evolutions", JsonTrees.array(repaired)) }
+    }
+
+    private fun withoutLeftOut(fields: JsonObject, leftOut: Set<String>): JsonObject {
         if (leftOut.isEmpty()) return fields
         val evolutions = JsonTrees.list(fields, "evolutions") ?: return fields
-        val (kept, removed) = evolutions.partition { resultSpecies(it) !in leftOut }
+        val (kept, removed) = evolutions.partition { !leadsToLeftOut(it, leftOut) }
         if (removed.isEmpty()) return fields
         val copy = fields.deepCopy()
         if (kept.isEmpty()) copy.remove("evolutions") else copy.add("evolutions", JsonTrees.array(kept))
@@ -156,6 +227,7 @@ object SpeciesFileBuilder {
     fun build(forms: List<JsonObject>, rules: RulesVariant, leftOut: Set<String> = emptySet(), implementedTypes: Set<String>? = null): Built {
         val files = LinkedHashMap<String, JsonElement>()
         val lang = LinkedHashMap<String, String>()
+        val translations = java.util.TreeMap<String, LinkedHashMap<String, String>>()
         val problems = mutableListOf<String>()
         val skipped = mutableListOf<String>()
 
@@ -182,16 +254,9 @@ object SpeciesFileBuilder {
                         additionForms.getOrPut(file) { mutableListOf() } += species
                     }
                 }
-                JsonTrees.obj(species, "lang")?.entrySet()?.forEach { (suffix, value) ->
-                    val text = value.takeIf { it.isJsonPrimitive }?.asString ?: return@forEach
-                    val key = LANG_SPECIES_PREFIX + suffix
-                    val existing = lang[key]
-                    // Forms of one shared species name each hold a copy of the same entry; copies edited apart cannot both be written.
-                    if (existing != null && existing != text) {
-                        problems += "$key: $formId says \"${text.take(30)}\" but another form's copy says \"${existing.take(30)}\"."
-                    } else {
-                        lang[key] = text
-                    }
+                JsonTrees.obj(species, "lang")?.let { putLang(lang, textsOf(it), formId, problems) }
+                for ((locale, entries) in localeEntries(JsonTrees.obj(species, "translations"))) {
+                    putLang(translations.getOrPut(locale) { LinkedHashMap() }, entries, formId, problems)
                 }
             }
             JsonTrees.obj(form, "addition")?.let { addition ->
@@ -265,6 +330,32 @@ object SpeciesFileBuilder {
             files["${spawnFolder(ns)}/$file.json"] = out
         }
 
-        return Built(files, lang, problems, skipped)
+        return Built(files, lang, translations, problems, skipped)
+    }
+
+    /** Puts a form's entries (`lang` keys, without the prefix) into [into], naming each one another form holds apart in [problems]. */
+    private fun putLang(into: MutableMap<String, String>, entries: Map<String, String>, formId: String, problems: MutableList<String>) {
+        for ((suffix, text) in entries) {
+            val key = LANG_SPECIES_PREFIX + suffix
+            val existing = into[key]
+            // Forms of one shared species name each hold a copy of the same entry; copies edited apart cannot both be written.
+            if (existing != null && existing != text) {
+                problems += "$key: $formId says \"${text.take(30)}\" but another form's copy says \"${existing.take(30)}\"."
+            } else {
+                into[key] = text
+            }
+        }
+    }
+
+    private fun textsOf(entries: JsonObject): Map<String, String> =
+        entries.entrySet().mapNotNull { (key, value) -> value.takeIf { it.isJsonPrimitive }?.let { key to it.asString } }.toMap()
+
+    /** A form's `translations` by locale, plus its Spanish entries under every [SPANISH_VARIANTS] locale that has none of them. */
+    fun localeEntries(translations: JsonObject?): Map<String, Map<String, String>> {
+        val own = translations?.entrySet().orEmpty()
+            .filter { (locale, value) -> LOCALE.matches(locale) && locale != "en_us" && value.isJsonObject }
+            .associate { (locale, value) -> locale to textsOf(value.asJsonObject) }
+        val spanish = own[SPANISH] ?: return own
+        return own + SPANISH_VARIANTS.associateWith { spanish + own[it].orEmpty() }
     }
 }

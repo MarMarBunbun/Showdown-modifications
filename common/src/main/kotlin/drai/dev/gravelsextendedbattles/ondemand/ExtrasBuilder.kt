@@ -43,7 +43,7 @@ object ExtrasBuilder {
         games: List<GameStarters>,
         disabledGames: Set<String>,
         enabledFormIds: Set<String>,
-        alwaysEnabled: (String) -> Boolean = { it.startsWith("pokemon#") },
+        alwaysEnabled: (String) -> Boolean = ::isVanillaStarterForm,
     ): List<GameStarters> = games.filter { it.id !in disabledGames }.map { game ->
         GameStarters(
             game.id,
@@ -56,6 +56,12 @@ object ExtrasBuilder {
             },
         )
     }
+
+    /**
+     * Cobblemon's own forms: a base form of the `pokemon` game. A form of a vanilla Pokemon with aspects (`pokemon#bulbasaur#egho`) is a
+     * Gravelmon regional variant, kept only when enabled. The site's `isVanillaStarterForm` is the same rule.
+     */
+    fun isVanillaStarterForm(formId: String): Boolean = partsOf(formId).let { it.game == "pokemon" && it.aspects.isEmpty() }
 
     private class Parts(val game: String, val pokemon: String, val aspects: List<String>)
 

@@ -32,6 +32,7 @@
     "SpeciesMixin",
     "TechnicalMachinesMixin",
     "TeraTypesMixin",
+    "TypeGemCoreBlockMixin",
     "accessors.CobblemonBlocksAccessor",
     "accessors.CobblemonItemsAccessor",
     "accessors.ElementalTypesAccessor",

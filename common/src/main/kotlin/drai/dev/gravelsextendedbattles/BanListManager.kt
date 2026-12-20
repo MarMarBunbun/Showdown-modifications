@@ -16,10 +16,24 @@ object BanListManager {
     @JvmField
     var speciesLoaded: Boolean = false
 
+    /** Every aspect a form of a loaded species carries; built on first use after each species load (see [onSpeciesLoaded]). */
+    @Volatile
+    private var formAspects: Set<String>? = null
+
+    /** Called when Cobblemon has (re)loaded its species. */
+    fun onSpeciesLoaded() {
+        speciesLoaded = true
+        formAspects = null
+    }
+
+    private fun formAspects(): Set<String> = formAspects ?: PokemonSpecies.species
+        .flatMapTo(HashSet()) { species -> species.forms.flatMap { it.aspects } }
+        .also { formAspects = it }
+
     /** Whether the species the [properties] name exist, and the form with the aspects they ask for. True until the species have loaded. */
     @JvmStatic
     fun speciesExist(properties: PokemonProperties): Boolean =
-        SpeciesExistence.exists(speciesLoaded, properties.species, properties.aspects) { name ->
+        SpeciesExistence.exists(speciesLoaded, properties.species, properties.aspects, if (speciesLoaded) formAspects() else emptySet()) { name ->
             PokemonSpecies.getByName(name)?.let { species ->
                 // The standard form is a form without aspects, whether or not the species lists it.
                 val forms: List<Set<String>> = species.forms.map { it.aspects.toSet() }

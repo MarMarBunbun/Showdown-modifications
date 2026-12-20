@@ -92,6 +92,24 @@ class RebalancedOverlayTest {
 }
 
 class SpeciesFileBuilderTest {
+    @Test
+    fun withRepairedIds_RepairsIdsThatLostTheirSpecies_KeepsTheSitesOnes_AndKeepsThemUnique() {
+        val fields = JsonText.parseStrict(
+            """{"evolutions":[
+                {"id":"sandslash_sandridger","result":"sandridger"},
+                {"id":"_sandridger alolan","result":"sandridger alolan"},
+                {"result":"cobblemon:sandridger alolan"},
+                {"id":"ralts_kirlia fabelian","result":"kirlia fabelian"}
+            ]}""",
+        ).asJsonObject
+
+        val ids = SpeciesFileBuilder.withRepairedIds(fields).getAsJsonArray("evolutions").map { it.asJsonObject.get("id").asString }
+
+        assertEquals(listOf("sandslash_sandridger", "sandridger_alolan", "sandridger_alolan_2", "ralts_kirlia fabelian"), ids)
+        // The input is left as it was.
+        assertEquals("_sandridger alolan", fields.getAsJsonArray("evolutions")[1].asJsonObject.get("id").asString)
+    }
+
     private val base = """
         {"formId":"infinity#tuskor#normal","addedByGame":"infinity","source":"gravelmon","revision":3,"pk":"x",
          "origin":{"kind":"species","folder":"infinity","file":"tuskor"},
@@ -436,12 +454,12 @@ class ExtrasBuilderTest {
     }
 
     @Test
-    fun filterStarters_DropsDisabledGamesAndStartersAndEmptyCategories_KeepsVanilla() {
+    fun filterStarters_DropsDisabledGamesAndStartersAndEmptyCategories_KeepsVanillaButNotItsRegionalVariants() {
         val games = listOf(
             ExtrasBuilder.GameStarters(
                 "infinity",
                 listOf(
-                    category("a", 1, null, "infinity#on#normal" to "on", "infinity#off#normal" to "off", "pokemon#abomasnow#normal" to "abomasnow"),
+                    category("a", 1, null, "infinity#on#normal" to "on", "infinity#off#normal" to "off", "pokemon#abomasnow#normal" to "abomasnow", "pokemon#bulbasaur#egho" to "bulbasaur egho"),
                     category("b", 2, null, "infinity#off#normal" to "off"),
                 ),
             ),
@@ -457,7 +475,7 @@ class ExtrasBuilderTest {
             kept[0].categories[0].getAsJsonArray("pokemon").map { it.asJsonObject.get("properties").asString },
         )
         // The input is left as it was.
-        assertEquals(3, games[0].categories[0].getAsJsonArray("pokemon").size())
+        assertEquals(4, games[0].categories[0].getAsJsonArray("pokemon").size())
     }
 
     @Test
@@ -793,6 +811,21 @@ class PackDataBuilderTest {
             ),
             labels,
         )
+    }
+
+    @Test
+    fun dexEntriesInOtherLanguages_GoToThatLanguagesFile_AndSpanishToItsVariants() {
+        val equxic = """{"formId":"africanus#equxic#normal","addedByGame":"africanus","source":"gravelmon","species":{"formId":"africanus#equxic#normal","origin":{"kind":"species","folder":"africanus","file":"equxic"},"name":"Equxic","lang":{"equxic.name":"Equxic","equxic.desc":"Un pez."},"translations":{"es_es":{"equxic.desc":"Un pez."},"es_mx":{"equxic.desc":"Un pescado."},"de_de":{"equxic.desc":"Ein Fisch."}}},"spawns":[]}"""
+        val data = SelectorData.parseSpecies("""{"forms":[$equxic]}""")
+
+        val result = PackDataBuilder.build(data, noGames, nothingOff, RulesVariant.FAITHFUL)
+
+        fun desc(locale: String) = PackDataBuilder.parse(result.files.getValue("assets/cobblemon/lang/$locale.json")).asJsonObject.get("cobblemon.species.equxic.desc").asString
+        assertEquals("Un pez.", desc("en_us"))
+        assertEquals("Ein Fisch.", desc("de_de"))
+        assertEquals("Un pescado.", desc("es_mx"))
+        assertEquals(SpeciesFileBuilder.SPANISH_VARIANTS.filter { it != "es_mx" }.map { "Un pez." }, SpeciesFileBuilder.SPANISH_VARIANTS.filter { it != "es_mx" }.map { desc(it) })
+        assertFalse(PackDataBuilder.parse(result.files.getValue("data/cobblemon/species/africanus/equxic.json")).asJsonObject.has("translations"))
     }
 }
 
