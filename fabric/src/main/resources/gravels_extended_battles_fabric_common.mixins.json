@@ -1,7 +1,7 @@
 {
   "required": true,
   "package": "drai.dev.gravelsextendedbattles.mixin",
-  "plugin": "drai.dev.gravelsextendedbattles.fabric.mixin.MegaShowdownMixinPlugin",
+  "plugin": "drai.dev.gravelsextendedbattles.fabric.mixin.OptionalModMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "minVersion": "0.8",
   "injectors": {
@@ -9,8 +9,10 @@
   },
   "client": [
     "client.CobblemonClientMixin",
+    "client.GuiGraphicsMixin",
     "client.TypeIconMixin",
-    "client.TypeWidgetMixin"
+    "client.TypeWidgetMixin",
+    "battleextras.BattleEntityOverlayRendererMixin"
   ],
   "mixins": [
     "BattleManagerMixin",
