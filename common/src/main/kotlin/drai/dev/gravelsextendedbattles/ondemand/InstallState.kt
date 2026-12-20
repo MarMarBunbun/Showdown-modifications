@@ -35,6 +35,11 @@ data class InstallState(
     val enabledKey: String? = null,
     /** The status route's `refreshRevision` at the last install: when the site's is higher, the models were edited by hand and are downloaded again. */
     val refreshRevision: Long = 0,
+    /**
+     * The status route's `assetsVersion` the pack was last fully downloaded for. The site raises it at most every 12 hours when something
+     * was submitted; with the config's `forceUpdate` on, a higher one downloads everything again.
+     */
+    val assetsVersion: Long = 0,
     /** [Staleness.typesKey] of the config's `implementedTypes` the data was built with: the rebalanced typings depend on it. */
     val typesKey: String? = null,
     /** [PackDataBuilder.REVISION] the data was built with: a client that builds differently rebuilds the data. */
@@ -71,6 +76,7 @@ object InstallStateStore {
                 typesKey = text("typesKey"),
                 builderRevision = root.get("builderRevision")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: 0,
                 refreshRevision = root.get("refreshRevision")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong ?: 0,
+                assetsVersion = root.get("assetsVersion")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong ?: 0,
                 speciesRevision = root.get("speciesRevision")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong,
                 itemsEtag = text("itemsEtag"),
                 files = strings("files"),
@@ -95,6 +101,7 @@ object InstallStateStore {
             "typesKey" to state.typesKey,
             "builderRevision" to state.builderRevision,
             "refreshRevision" to state.refreshRevision,
+            "assetsVersion" to state.assetsVersion,
             "speciesRevision" to state.speciesRevision,
             "itemsEtag" to state.itemsEtag,
             "files" to state.files.sorted(),
