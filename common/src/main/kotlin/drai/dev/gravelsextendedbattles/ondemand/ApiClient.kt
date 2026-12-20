@@ -152,7 +152,7 @@ class ApiClient(
 /** `GET /api/selector/status` and `GET /api/selector/species`, as the mod needs them. */
 class SelectorApi(private val client: ApiClient, private val acceptZipUrl: (URI) -> Boolean = ::isGithubHttps) {
     /** [published] false means there is no zip for this version: do nothing and keep what is on disk. */
-    data class Status(val version: String, val published: Boolean, val tag: String?, val zipUrl: String?, val dataRevision: String?, val refreshRevision: Long = 0)
+    data class Status(val version: String, val published: Boolean, val tag: String?, val zipUrl: String?, val dataRevision: String?, val refreshRevision: Long = 0, val assetsVersion: Long = 0)
 
     class Species(val dataRevision: String?, val etag: String?, val forms: List<Gms3.SelectableForm>)
 
@@ -171,6 +171,7 @@ class SelectorApi(private val client: ApiClient, private val acceptZipUrl: (URI)
             zipUrl = if (published) zipUrl else null,
             dataRevision = json.get("dataRevision")?.takeIf { it.isJsonPrimitive }?.asString,
             refreshRevision = json.get("refreshRevision")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong ?: 0,
+            assetsVersion = json.get("assetsVersion")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong ?: 0,
         )
     }
 

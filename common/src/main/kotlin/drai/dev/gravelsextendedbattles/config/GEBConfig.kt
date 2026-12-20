@@ -27,9 +27,18 @@ object GEBConfig {
     @JvmField
     var rules: String = "rebalanced"
 
-    /** One-shot: when true, the next start downloads everything again, ignoring caches. Reset to false once the update has succeeded. */
+    /**
+     * On by default: download the Pokemon data and models again whenever the site's assets version is higher than the one recorded at the
+     * last install. The site raises it at most every 12 hours, and only when something was submitted, so this is not a download at every start.
+     */
     @JvmField
-    var forceUpdate: Boolean = false
+    var forceUpdate: Boolean = true
+
+    /**
+     * The layout of the file. Before 2, `forceUpdate` was a one-shot that reset itself to false, so every file written then says false
+     * without the player having chosen it: such a file is moved to the new default once.
+     */
+    private const val CONFIG_VERSION = 2
 
     /** Every Gravelmon item gets its recipes, textures, ores and models, not only the ones the selected Pokemon need. */
     @JvmField
@@ -94,7 +103,8 @@ object GEBConfig {
 
         rules = config.getOrElse("rules", rules)
 
-        forceUpdate = config.getOrElse("forceUpdate", forceUpdate)
+        val fileVersion = config.getIntOrElse("configVersion", 1)
+        forceUpdate = if (fileVersion < 2) true else config.getOrElse("forceUpdate", forceUpdate)
 
         allItems = config.getOrElse("allItems", allItems)
 
@@ -176,6 +186,7 @@ object GEBConfig {
             it.set<String>("selectionCode", selectionCode)
             it.set<String>("rules", rules)
             it.set<Boolean>("forceUpdate", forceUpdate)
+            it.set<Int>("configVersion", CONFIG_VERSION)
             it.set<Boolean>("allItems", allItems)
             it.set<MutableList<String>>("bannedLabels", bannedLabels)
             it.set<MutableList<String>>("allowedLabels", allowedLabels)
@@ -204,7 +215,12 @@ object GEBConfig {
 
             it.setComment(
                 listOf("forceUpdate"),
-                "Set to true to make the next start download the Pokemon data and models again, ignoring everything cached (for example after editing the model repository by hand). It resets itself to false once the update has succeeded."
+                "When true (the default), the Pokemon data and models are downloaded again whenever the site has published new Gravelmon assets. The site checks for new submissions every 12 hours, so this downloads at most twice a day, and only when something changed. Set to false to keep what is installed until the mod version or your selection changes. To download everything again once, start the game with -Dgravelmon.forceUpdate=true."
+            )
+
+            it.setComment(
+                listOf("configVersion"),
+                "The layout of this file, used to update it between versions. Do not change it."
             )
 
             it.setComment(

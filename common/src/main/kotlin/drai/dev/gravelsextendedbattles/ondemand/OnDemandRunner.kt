@@ -38,10 +38,13 @@ class OnDemandSettings(
     val rules: String?,
     val readCode: () -> String,
     val writeCode: (String) -> Unit,
-    /** Download everything again: ignore the ETags and the cached zip. */
+    /** Download everything again, whatever the site says: ignore the ETags and the cached zip (`-Dgravelmon.forceUpdate=true`). */
     val forceUpdate: Boolean = false,
-    /** Called once the forced download is on disk, so a run that is stopped after it does not download everything a third time. */
-    val forceUpdateDone: () -> Unit = {},
+    /**
+     * The config's `forceUpdate` (on by default): download everything again when the site's `assetsVersion` is higher than the one
+     * recorded at the last install. The site raises it at most every 12 hours, and only when something was submitted.
+     */
+    val followAssetsVersion: Boolean = false,
     /** The config's `implementedTypes`: a rebalanced typing that uses any other type is not applied. Null accepts every type. */
     val implementedTypes: List<String>? = null,
     /** The keys of the `cobblemon` language files the jars ship; the pack only adds the Pokedex form labels they lack. */
@@ -115,8 +118,18 @@ class OnDemandRunner(
         // Forced by the player's config, or by the site because the models were edited after publishing. Forgetting the ETags makes both
         // downloads unconditional and every piece stale, so all of it is rebuilt, and the cached zip is dropped so the models come again.
         val siteForced = status.published && status.refreshRevision > loaded.refreshRevision
-        if (!offline && status.published && (settings.forceUpdate || siteForced)) {
-            log(if (siteForced) "The site asks for the Pokemon data and models to be downloaded again." else "Forced update: downloading the Pokemon data and models again.")
+        val assetsForced = settings.followAssetsVersion && status.published && status.assetsVersion > loaded.assetsVersion
+        // What the pack is recorded as being up to date with. Without following the assets version it is only recorded when everything is
+        // downloaded anyway, so turning `forceUpdate` on later still brings the assets up to date.
+        recordedAssets = if (settings.followAssetsVersion || settings.forceUpdate || siteForced) maxOf(loaded.assetsVersion, status.assetsVersion) else loaded.assetsVersion
+        if (!offline && status.published && (settings.forceUpdate || siteForced || assetsForced)) {
+            log(
+                when {
+                    siteForced -> "The site asks for the Pokemon data and models to be downloaded again."
+                    settings.forceUpdate -> "Forced update: downloading the Pokemon data and models again."
+                    else -> "New Gravelmon assets (version ${status.assetsVersion}, installed ${loaded.assetsVersion}): downloading the Pokemon data and models again."
+                },
+            )
             state = loaded.copy(dataRevision = null, gamesEtag = null, lastDownloadedVersion = null, enabledKey = null, speciesRevision = null)
             runCatching { Files.deleteIfExists(folder.zipFor(settings.modVersion)) }
         }
@@ -164,8 +177,10 @@ class OnDemandRunner(
         val enabledForms = Gms3.resolve(speciesData.applicable(selection), speciesData.selectableForms()).enabled
         val siteItems = ItemSelection.of(itemsData, speciesData, enabledForms, settings.allItems)
         // The textures of the items the selection needs come from the zip too, so they decide a reinstall like the Pokemon do.
+        // The twin names are written into resolvers as they are installed, so a change of them installs those again.
         val enabledKey = Staleness.enabledKey(enabledForms) +
-            if (siteItems.registered == 0) "" else "+items-" + sha256((siteItems.needed.sorted() + siteItems.folders.sorted()).joinToString("\n"))
+            (if (siteItems.registered == 0) "" else "+items-" + sha256((siteItems.needed.sorted() + siteItems.folders.sorted()).joinToString("\n"))) +
+            (if (speciesData.speciesNames.isEmpty()) "" else "+twins-" + sha256(speciesData.speciesNames.toSortedMap().entries.joinToString("\n")))
         val zipNeeded = !settings.dedicatedServer && (Staleness.zipNeeded(state, settings.modVersion, hash) || state.enabledKey != enabledKey || !installed)
         // The item files follow the items the selection needs (and `allItems`), which the enabled key covers.
         val dataNeeded = Staleness.dataNeeded(state, species.etag, hash, rules.name.lowercase(), typesKey, PackDataBuilder.REVISION) || games.etag != state.gamesEtag || !installed ||
@@ -339,6 +354,9 @@ class OnDemandRunner(
     /** Set when this run could not reach the site and uses the data in `cache/` (downloaded earlier, or put there by the player). */
     private var offline = false
 
+    /** The `assetsVersion` this run records in the state when it succeeds (see [run]). */
+    private var recordedAssets = 0L
+
     private fun hasOfflineData(): Boolean =
         Files.isRegularFile(folder.cache.resolve("species.json")) && Files.isRegularFile(folder.cache.resolve("games.json"))
 
@@ -348,7 +366,7 @@ class OnDemandRunner(
      */
     private fun offlineStatus(state: InstallState): SelectorApi.Status {
         val urls = settings.offlineZipUrls(settings.modVersion)
-        return SelectorApi.Status(settings.modVersion, true, "v${settings.modVersion}", urls.firstOrNull(), null, state.refreshRevision)
+        return SelectorApi.Status(settings.modVersion, true, "v${settings.modVersion}", urls.firstOrNull(), null, state.refreshRevision, state.assetsVersion)
     }
 
     /**
@@ -469,6 +487,7 @@ class OnDemandRunner(
             codeHash = hash,
             enabledKey = enabledKey,
             refreshRevision = maxOf(state.refreshRevision, status.refreshRevision),
+            assetsVersion = maxOf(state.assetsVersion, recordedAssets),
             dataRevision = species.etag,
             speciesRevision = species.revision,
             gamesEtag = games.etag,
@@ -526,9 +545,10 @@ class OnDemandRunner(
             models = ZipInstaller.open(folder.zipFor(settings.modVersion)).use { zip ->
                 val plan = PrunePlanner.plan(enabled, zip.readFolders(), siteItems.folders)
                 val wanted = plan.install.map { it.to }.toSet()
-                val added = plan.copy(install = plan.install.filter { it.to !in oldModels })
+                val names = speciesData.speciesNames
+                val added = plan.copy(install = plan.install.filter { it.to !in oldModels || TwinNames.mayRename(it.from, it.to, names) })
                 step("Installing Pokemon models…", 0.0)
-                zip.install(added, pack) { done, total -> prompt?.progress("Installing Pokemon models… $done/$total", done.toDouble() / total) }
+                zip.install(added, pack, names) { done, total -> prompt?.progress("Installing Pokemon models… $done/$total", done.toDouble() / total) }
                 folder.deleteFiles(pack, (oldModels - wanted - SOUNDS_PATH).toList())
                 log("[on demand] models: ${added.install.size} file(s) installed, ${(oldModels - wanted - SOUNDS_PATH).size} removed, ${wanted.size - added.install.size} kept.")
                 val sounds = SoundsJsonBuilder.generate(wanted)
@@ -555,6 +575,7 @@ class OnDemandRunner(
             codeHash = hash,
             enabledKey = enabledKey,
             refreshRevision = maxOf(state.refreshRevision, status.refreshRevision),
+            assetsVersion = maxOf(state.assetsVersion, recordedAssets),
             dataRevision = species.etag,
             speciesRevision = species.revision,
             gamesEtag = games.etag,
@@ -611,8 +632,10 @@ class OnDemandRunner(
             // The refresh the site asked for (or the config's forced update) is done as far as the download goes. Saying so now means a
             // run that is stopped later reuses this zip, instead of deleting it and downloading everything again at every start. The rest
             // of the state still says the pack is out of date, so the next run installs from this zip.
-            InstallStateStore.save(folder.stateFile, state.copy(refreshRevision = maxOf(state.refreshRevision, status.refreshRevision)))
-            if (settings.forceUpdate) settings.forceUpdateDone()
+            InstallStateStore.save(
+                folder.stateFile,
+                state.copy(refreshRevision = maxOf(state.refreshRevision, status.refreshRevision), assetsVersion = maxOf(state.assetsVersion, recordedAssets)),
+            )
         }
         step("Reading the Pokemon models…")
         val enabled = Gms3.resolve(species.applicable(selection), species.selectableForms()).enabled
@@ -621,7 +644,7 @@ class OnDemandRunner(
             step("Installing Pokemon models…", 0.0)
             log("[on demand] installing ${plan.install.size} files for ${enabled.size} Pokemon forms.")
             var lastPercent = -1
-            models.install(plan, target) { done, total ->
+            models.install(plan, target, species.speciesNames) { done, total ->
                 val percent = done * 100 / total
                 if (percent != lastPercent) {
                     lastPercent = percent

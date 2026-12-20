@@ -28,6 +28,7 @@ class OnDemandRunnerTest {
     private val hits = ConcurrentHashMap<String, Int>()
     private var published = true
     private var refreshRevision = 0
+    private var assetsVersion = 0
     private var speciesJson = speciesBody()
     private var speciesEtag = "\"s1\""
     private var zipBytes = zipOf()
@@ -97,7 +98,7 @@ class OnDemandRunnerTest {
     fun start() {
         server = HttpServer.create(InetSocketAddress("localhost", 0), 0)
         route("/api/selector/status") { ex ->
-            val body = if (published) """{"version":"4.0.0","published":true,"tag":"v4.0.0","zipUrl":"http://localhost:${server.address.port}/zip","refreshRevision":$refreshRevision}""" else """{"version":"4.0.0","published":false}"""
+            val body = if (published) """{"version":"4.0.0","published":true,"tag":"v4.0.0","zipUrl":"http://localhost:${server.address.port}/zip","refreshRevision":$refreshRevision,"assetsVersion":$assetsVersion}""" else """{"version":"4.0.0","published":false}"""
             ex.reply(200, body.toByteArray())
         }
         route("/api/selector/species") { ex ->
@@ -151,13 +152,14 @@ class OnDemandRunnerTest {
 
     private var config = ""
 
-    private fun runner(prompt: SelectionPrompt? = null, dedicated: Boolean = false, rules: String? = "rebalanced", force: Boolean = false, version: String = "4.0.0", allItems: Boolean = false): OnDemandRunner {
+    private fun runner(prompt: SelectionPrompt? = null, dedicated: Boolean = false, rules: String? = "rebalanced", force: Boolean = false, version: String = "4.0.0", allItems: Boolean = false, follow: Boolean = false): OnDemandRunner {
         val client = ApiClient("http://localhost:${server.address.port}", "test", 1, 1, {})
         return OnDemandRunner(
             OnDemandSettings(
                 dir, version, dedicated, rules, { config }, { config = it }, force,
                 offlineZipUrls = { listOf("http://localhost:${server.address.port}/tagzip", "http://localhost:${server.address.port}/zip") },
                 allItems = allItems,
+                followAssetsVersion = follow,
             ),
             SelectorApi(client) { true },
             client,
@@ -658,6 +660,43 @@ class OnDemandRunnerTest {
         assertEquals(1, InstallStateStore.load(dir.resolve("gravelmon/state.json")).refreshRevision)
         assertTrue(runner().run() is OnDemandOutcome.UpToDate)
         assertEquals(zipHits + 1, hits["/zip"])
+    }
+
+    @Test
+    fun followingTheAssetsVersion_DownloadsEverythingAgain_OnlyWhenTheSiteRaisedIt() {
+        config = code()
+        assetsVersion = 3
+        runner(follow = true).run()
+        assertEquals(3, InstallStateStore.load(dir.resolve("gravelmon/state.json")).assetsVersion)
+        assertTrue(runner(follow = true).run() is OnDemandOutcome.UpToDate)
+        val zipHits = hits["/zip"]!!
+
+        assetsVersion = 4
+        Files.deleteIfExists(pack.resolve("assets/cobblemon/textures/pokemon/sage/foliat.png"))
+        val outcome = runner(follow = true).run()
+
+        assertTrue(outcome is OnDemandOutcome.Built, outcome.toString())
+        assertEquals(zipHits + 1, hits["/zip"])
+        assertTrue(exists("assets/cobblemon/textures/pokemon/sage/foliat.png"))
+        assertEquals(4, InstallStateStore.load(dir.resolve("gravelmon/state.json")).assetsVersion)
+        assertTrue(runner(follow = true).run() is OnDemandOutcome.UpToDate)
+        assertEquals(zipHits + 1, hits["/zip"])
+    }
+
+    @Test
+    fun notFollowingTheAssetsVersion_IgnoresIt_UntilItIsTurnedOn() {
+        config = code()
+        runner().run()
+        val zipHits = hits["/zip"]!!
+        assetsVersion = 1
+
+        assertTrue(runner().run() is OnDemandOutcome.UpToDate)
+        assertEquals(zipHits, hits["/zip"])
+        assertEquals(0, InstallStateStore.load(dir.resolve("gravelmon/state.json")).assetsVersion)
+
+        assertTrue(runner(follow = true).run() is OnDemandOutcome.Built)
+        assertEquals(zipHits + 1, hits["/zip"])
+        assertEquals(1, InstallStateStore.load(dir.resolve("gravelmon/state.json")).assetsVersion)
     }
 
     /** Not one the runner catches: it stands for the game being closed. */
