@@ -2,52 +2,81 @@ package drai.dev.gravelsextendedbattles.additions.moves
 
 import com.cobblemon.mod.common.api.moves.MoveTemplate
 import com.cobblemon.mod.common.api.moves.Moves.getByName
+import com.cobblemon.mod.common.api.pokemon.moves.Learnset
 import com.cobblemon.mod.common.api.tms.TechnicalMachines
+import com.cobblemon.mod.common.api.types.ElementalType
+import drai.dev.gravelsextendedbattles.GravelsExtendedBattles
 import drai.dev.gravelsextendedbattles.additions.SpeciesManager
 import drai.dev.gravelsextendedbattles.additions.moves.addition.MoveAddition
 import drai.dev.gravelsextendedbattles.additions.moves.substitution.MoveSubstitution
 import drai.dev.gravelsextendedbattles.additions.moves.substitution.TypeMoveSubstitution
-import drai.dev.gravelsextendedbattles.additions.types.TypeChange
+import drai.dev.gravelsextendedbattles.additions.types.Type
 import drai.dev.gravelsextendedbattles.mixin.accessors.PokemonSpeciesAccessor
+import java.util.Collections
+import java.util.IdentityHashMap
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.crafting.Ingredient
 import org.apache.commons.lang3.math.NumberUtils
 
 object MoveManager {
+    /**
+     * Swaps each move for its variant of an enabled type (`asteroidbelt` -> `asteroidbeltcosmic`) and takes out every move of a disabled
+     * type (Star Shot while Cosmic is off), in every learnset there is.
+     */
     fun processMoveSubstitutions(moveSubstitutions: MutableSet<MoveSubstitution>) {
-        val moveSubstitutionsByTemplate: Map<MoveTemplate?, List<MoveSubstitution>> =
-            moveSubstitutions.filter { it.shouldSubstitute() }.groupBy { it.oldMoveTemplate }
-        PokemonSpeciesAccessor.getSpeciesByIdentifier().values.flatMap { it.forms }.forEach { pokemon ->
-            substituteMoves(moveSubstitutionsByTemplate, pokemon.moves.tmMoves)
-            substituteMoves(moveSubstitutionsByTemplate, pokemon.moves.eggMoves)
-            substituteMoves(moveSubstitutionsByTemplate, pokemon.moves.tutorMoves)
-            substituteMoves(moveSubstitutionsByTemplate, pokemon.moves.formChangeMoves)
-            substituteMoves(moveSubstitutionsByTemplate, pokemon.moves.legacyMoves)
-            substituteMoves(moveSubstitutionsByTemplate, pokemon.moves.specialMoves)
-            val evolutionMovesList = ArrayList<MoveTemplate>(pokemon.moves.evolutionMoves)
-            for (move in evolutionMovesList) {
-                val moveSubs = moveSubstitutionsByTemplate[move] ?: continue
-                pokemon.moves.evolutionMoves.remove(move)
-                moveSubs.forEach moveSubLoop@{
-                    val newMove = it.newMoveTemplate ?: continue
-                    pokemon.moves.evolutionMoves.add(newMove)
-                }
-            }
-            val levelUpMoves = pokemon.moves.levelUpMoves
-            for ((key, value) in levelUpMoves) {
-                val movesOnLevel = ArrayList<MoveTemplate>(value)
-                for (move in movesOnLevel) {
-                    val moveSubs = moveSubstitutionsByTemplate[move] ?: continue
-                    pokemon.moves.levelUpMoves[key]?.remove(move)
-                    moveSubs.forEach moveSubLoop@{
-                        val newMove = it.newMoveTemplate ?: continue
-                        pokemon.moves.levelUpMoves[key]?.add(newMove)
-                    }
-                }
-            }
+        val replacements: Map<MoveTemplate, List<MoveTemplate>> = moveSubstitutions
+            .filter { it.shouldSubstitute() }
+            .groupBy { it.oldMoveTemplate }
+            .mapNotNull { (old, subs) -> old?.let { it to subs.mapNotNull(MoveSubstitution::newMoveTemplate) } }
+            .toMap()
+        val substitutes = { move: MoveTemplate -> replacements[move] }
+        val disabled = { move: MoveTemplate -> isDisabledType(move.elementalType) }
+        allLearnsets().forEach { moves ->
+            rewriteMoves(moves.tmMoves, substitutes, disabled)
+            rewriteMoves(moves.eggMoves, substitutes, disabled)
+            rewriteMoves(moves.tutorMoves, substitutes, disabled)
+            rewriteMoves(moves.formChangeMoves, substitutes, disabled)
+            rewriteMoves(moves.legacyMoves, substitutes, disabled)
+            rewriteMoves(moves.specialMoves, substitutes, disabled)
+            rewriteMoves(moves.evolutionMoves, substitutes, disabled)
+            moves.levelUpMoves.values.forEach { rewriteMoves(it, substitutes, disabled) }
         }
         applyTMChanges(moveSubstitutions)
+    }
+
+    /**
+     * Every learnset once: the species' own and each form's. A species that declares no forms has an empty `forms` list, so going
+     * through the forms alone missed the learnset of every Pokemon with a single form (the fakemon of other mods most of all).
+     */
+    private fun allLearnsets(): Collection<Learnset> {
+        val learnsets = Collections.newSetFromMap(IdentityHashMap<Learnset, Boolean>())
+        PokemonSpeciesAccessor.getSpeciesByIdentifier().values.forEach { species ->
+            learnsets += species.moves
+            species.forms.forEach { learnsets += it.moves }
+        }
+        return learnsets
+    }
+
+    /**
+     * [moves] with each move that has [substitutes] replaced by them, then without the [disabled] ones and without repeats, in order. A
+     * move whose substitutes are all missing (an empty list) stays as it is.
+     */
+    internal fun <M> rewriteMoves(moves: MutableCollection<M>, substitutes: (M) -> List<M>?, disabled: (M) -> Boolean) {
+        val rewritten = moves
+            .flatMap { move -> substitutes(move)?.takeIf { it.isNotEmpty() } ?: listOf(move) }
+            .filterNot(disabled)
+            .distinct()
+        if (rewritten == moves.toList()) return
+        moves.clear()
+        moves.addAll(rewritten)
+    }
+
+    /** A type Gravelmon adds (it has a type to stand in for it) that the config's `implementedTypes` leaves out. */
+    fun isDisabledType(type: ElementalType): Boolean {
+        val gravelmonType = Type.getByName(type.name) ?: return false
+        if (gravelmonType.substitutionType == null) return false
+        return GravelsExtendedBattles.CONFIG.implementedTypes.none { it.equals(type.name, ignoreCase = true) }
     }
     
     private fun applyTMChanges(moveSubstitutions: Collection<MoveSubstitution>) {
@@ -107,18 +136,6 @@ object MoveManager {
             }
             ?.value
 
-    private fun substituteMoves(moveSubstitutionsByTemplate: Map<MoveTemplate?, List<MoveSubstitution>>, moves: MutableList<MoveTemplate>) {
-        val moveList = java.util.ArrayList(moves)
-         for (move in moveList) {
-             val moveSubstitutions = moveSubstitutionsByTemplate[move] ?: continue
-             moves.remove(move)
-             moveSubstitutions.forEach moveSubLoop@{ moveSubstitution ->
-                 val newMove = moveSubstitution.newMoveTemplate ?: return@moveSubLoop
-                 moves.add(newMove)
-             }
-        }
-    }
-
     fun processMoveAdditions(moveAdditions: MutableSet<MoveAddition>) {
         moveAdditions.forEach { moveAddition: MoveAddition ->
             // Never another Pokemon's learnset: a recipient that does not exist (disabled, banned) is skipped, and an alternate form that
@@ -127,6 +144,8 @@ object MoveManager {
             moveAddition.learnsetEntries.forEach { learnsetEntry ->
                 val condition = learnsetEntry.split(":")[0]
                 val move = getByName(learnsetEntry.split(":").getOrNull(1) ?: return@forEach) ?: return@forEach
+                // A move of a disabled type is not learned, whatever adds it.
+                if (isDisabledType(move.elementalType)) return@forEach
                 // An entry the learnset already has is not added twice (a change can list the whole learnset).
                 fun MutableList<MoveTemplate>.addNew() { if (move !in this) add(move) }
                 if (condition.equals("tm", ignoreCase = true)) {
