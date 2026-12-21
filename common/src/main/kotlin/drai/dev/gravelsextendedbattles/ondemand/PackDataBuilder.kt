@@ -19,8 +19,9 @@ object PackDataBuilder {
     /**
      * Raised whenever the files built from the same data change, so installed packs are built again. 1: dex numbers and form labels.
      * 2: changes to Pokemon that are not Gravelmon's own are written in the formats of GEB, per form (typing, moves, abilities, evolutions, drops, pre-evolution).
+     * 4: a feature assignment per form aspect ([FormFeatureAssignments]).
      */
-    const val REVISION = 3
+    const val REVISION = 4
 
     const val SPECIES_FEATURES_FOLDER = "data/cobblemon/species_features/"
 
@@ -68,6 +69,8 @@ object PackDataBuilder {
 
         val files = LinkedHashMap<String, String>()
         (speciesBuilt.files + extrasBuilt.files).forEach { (path, json) -> files[path] = JsonTrees.renderFile(json) }
+        // Every species gets the features its forms' aspects need, or those forms fall back to the base form in game.
+        FormFeatureAssignments.build(speciesBuilt.files).forEach { (path, json) -> files[path] = JsonTrees.renderFile(json) }
         files.putAll(extrasBuilt.texts)
         // The aspects added on the site, so forms with them work without a new release of the Mod (one the Mod ships is the same file).
         for (aspect in games.aspects) {
