@@ -1,5 +1,6 @@
 package drai.dev.gravelsextendedbattles.additions
 
+import com.cobblemon.mod.common.Cobblemon
 import com.cobblemon.mod.common.api.abilities.AbilityPool
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
@@ -18,6 +19,7 @@ import drai.dev.gravelsextendedbattles.additions.types.TypeChange
 import drai.dev.gravelsextendedbattles.mixin.accessors.FormDataAccessor
 import drai.dev.gravelsextendedbattles.mixin.accessors.PokemonSpeciesAccessor
 import drai.dev.gravelsextendedbattles.mixin.accessors.SpeciesAccessor
+import java.lang.reflect.Method
 import kotlin.collections.component1
 import kotlin.collections.component2
 import kotlin.collections.forEach
@@ -144,9 +146,38 @@ object SpeciesManager {
 
     fun processTypeChanges(typeChanges: Collection<TypeChange>) {
         applyIndividualTypeChanges(typeChanges)
-        val pokemonSpecies = PokemonSpecies
         val currentSpecies = PokemonSpeciesAccessor.getSpeciesByIdentifier()
         currentSpecies.forEach { (_, value) -> substituteType(value) }
+        resendSpeciesToShowdown()
+    }
+
+    /** Cobblemon's `internal fun allShowdownSpecies()`, whose JVM name has the module name after it (`allShowdownSpecies$common`). */
+    private val allShowdownSpecies: Method? by lazy {
+        PokemonSpecies::class.java.declaredMethods
+            .firstOrNull { it.name.startsWith("allShowdownSpecies") && it.parameterCount == 0 }
+            ?.apply { isAccessible = true }
+    }
+
+    /**
+     * Cobblemon gives Showdown the species before it tells anyone they are loaded, so Showdown battles with the types they had before
+     * GEB changed them (a Pokemon shown as Light would still take hits as a Fairy). They are sent again once the changes are made:
+     * queued on the Showdown thread, so that it runs after every change made in the same species reload. The registry is not reset,
+     * so that a species since banned is still known to Showdown for a Pokemon that was caught before.
+     */
+    private fun resendSpeciesToShowdown() {
+        val method = allShowdownSpecies ?: return GravelsExtendedBattles.LOGGER.warn(
+            "Cannot send the changed types to Showdown: Cobblemon has no allShowdownSpecies. Battles use the types the species had before."
+        )
+        Cobblemon.showdownThread.queue { service ->
+            try {
+                @Suppress("UNCHECKED_CAST")
+                val species = method.invoke(PokemonSpecies) as Map<String, String>
+                service.sendRegistryData(species, "species")
+                service.indicateSpeciesInitialized()
+            } catch (exception: Exception) {
+                GravelsExtendedBattles.LOGGER.error("Could not send the changed types to Showdown", exception)
+            }
+        }
     }
 
     private fun applyIndividualTypeChanges(typeChanges: Collection<TypeChange>) {
