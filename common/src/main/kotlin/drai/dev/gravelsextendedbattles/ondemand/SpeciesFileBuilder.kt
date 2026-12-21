@@ -147,9 +147,33 @@ object SpeciesFileBuilder {
      * evolve into species this player does not have. The field is removed when none is left. The drops that only served the removed evolutions
      * (the item they are triggered with or hold) go with them, unless an evolution that stays still needs that item.
      *
-     * Every species file and addition passes through here, so the evolution ids are repaired here too ([withRepairedIds]).
+     * Every species file and addition passes through here, so the evolutions are repaired here too ([withRepairedEvolutions]).
      */
-    fun withoutLeftOutEvolutions(fields: JsonObject, leftOut: Set<String>): JsonObject = withRepairedIds(withoutLeftOut(fields, leftOut))
+    fun withoutLeftOutEvolutions(fields: JsonObject, leftOut: Set<String>): JsonObject = withRepairedEvolutions(withoutLeftOut(fields, leftOut))
+
+    /** [fields] with the evolution ids repaired ([withRepairedIds]) and held item evolutions kept once queued ([withPermanentHeldItemEvolutions]). */
+    fun withRepairedEvolutions(fields: JsonObject): JsonObject = withPermanentHeldItemEvolutions(withRepairedIds(fields))
+
+    /**
+     * [fields] with every `level_up` evolution that needs a held item marked `permanent`, as all of Cobblemon's own are. Cobblemon queues such an
+     * evolution as soon as its requirements are met, and takes the held item right then when `consumeHeldItem` is set; every second it drops a
+     * queued `level_up` evolution that no longer passes its requirements unless it is permanent. Without the flag the evolution is gone a second
+     * after the item is (Seviian Feebas with a Prism Scale never becomes Seviian Milotic).
+     */
+    fun withPermanentHeldItemEvolutions(fields: JsonObject): JsonObject {
+        val evolutions = JsonTrees.list(fields, "evolutions") ?: return fields
+        fun needsFlag(element: JsonElement): Boolean {
+            val evolution = element.takeIf { it.isJsonObject }?.asJsonObject ?: return false
+            if (JsonTrees.string(evolution, "variant") != "level_up") return false
+            if (evolution.get("permanent")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true) return false
+            return JsonTrees.objects(evolution, "requirements").any { JsonTrees.string(it, "variant") == "held_item" }
+        }
+        if (evolutions.none(::needsFlag)) return fields
+        val repaired = evolutions.map { element ->
+            if (!needsFlag(element)) element else element.asJsonObject.deepCopy().also { it.addProperty("permanent", true) }
+        }
+        return fields.deepCopy().also { it.add("evolutions", JsonTrees.array(repaired)) }
+    }
 
     /** The site's ids are `<species>_<result>` and may hold spaces (`ralts_kirlia fabelian`); a broken one is missing or lost its species. */
     private fun isSoundId(id: String?) = id != null && id.isNotBlank() && !id.startsWith("_")

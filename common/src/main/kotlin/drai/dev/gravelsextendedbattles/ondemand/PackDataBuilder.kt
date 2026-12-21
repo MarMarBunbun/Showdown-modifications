@@ -19,9 +19,9 @@ object PackDataBuilder {
     /**
      * Raised whenever the files built from the same data change, so installed packs are built again. 1: dex numbers and form labels.
      * 2: changes to Pokemon that are not Gravelmon's own are written in the formats of GEB, per form (typing, moves, abilities, evolutions, drops, pre-evolution).
-     * 4: a feature assignment per form aspect ([FormFeatureAssignments]).
+     * 4: a feature assignment per form aspect ([FormFeatureAssignments]). 5: held item evolutions are permanent ([SpeciesFileBuilder.withPermanentHeldItemEvolutions]).
      */
-    const val REVISION = 4
+    const val REVISION = 5
 
     const val SPECIES_FEATURES_FOLDER = "data/cobblemon/species_features/"
 

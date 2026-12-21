@@ -3,6 +3,7 @@ package drai.dev.gravelsextendedbattles.ondemand
 import com.google.gson.JsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -108,6 +109,25 @@ class SpeciesFileBuilderTest {
         assertEquals(listOf("sandslash_sandridger", "sandridger_alolan", "sandridger_alolan_2", "ralts_kirlia fabelian"), ids)
         // The input is left as it was.
         assertEquals("_sandridger alolan", fields.getAsJsonArray("evolutions")[1].asJsonObject.get("id").asString)
+    }
+
+    @Test
+    fun withRepairedEvolutions_MakesHeldItemLevelUpEvolutionsPermanent_AndLeavesTheOthers() {
+        val fields = JsonText.parseStrict(
+            """{"evolutions":[
+                {"id":"feebas_milotic","variant":"level_up","consumeHeldItem":true,"requirements":[{"variant":"held_item","itemCondition":"cobblemon:prism_scale"}],"result":"milotic seviian"},
+                {"id":"feebas_milotic_2","variant":"level_up","requirements":[{"variant":"level","minLevel":20}],"result":"milotic"},
+                {"id":"feebas_milotic_3","variant":"item_interact","requiredContext":"cobblemon:fire_stone","requirements":[],"result":"milotic epochtwo"}
+            ]}""",
+        ).asJsonObject
+
+        val permanent = SpeciesFileBuilder.withRepairedEvolutions(fields).getAsJsonArray("evolutions").map { it.asJsonObject.get("permanent")?.asBoolean }
+
+        assertEquals(listOf(true, null, null), permanent)
+        // The input is left as it was, and a list with nothing to repair is returned as it is.
+        assertEquals(null, fields.getAsJsonArray("evolutions")[0].asJsonObject.get("permanent"))
+        val already = JsonText.parseStrict("""{"evolutions":[{"id":"a_b","variant":"level_up","permanent":true,"requirements":[{"variant":"held_item"}]}]}""").asJsonObject
+        assertSame(already, SpeciesFileBuilder.withRepairedEvolutions(already))
     }
 
     private val base = """

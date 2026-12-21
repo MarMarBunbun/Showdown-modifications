@@ -44,12 +44,12 @@ class GoldenFilesTest {
         )
     }
 
-    /** The Mod's files hold some broken evolution ids (`_sandridger alolan`) that the builder repairs ([SpeciesFileBuilder.withRepairedIds]). */
+    /** The Mod's files hold some broken evolution ids (`_sandridger alolan`) and held item evolutions that are not permanent, which the builder repairs ([SpeciesFileBuilder.withRepairedEvolutions]). */
     private fun withRepairedIds(element: JsonElement): JsonElement = when {
         element.isJsonObject -> {
             val copy = JsonObject()
             element.asJsonObject.entrySet().forEach { (key, value) -> copy.add(key, withRepairedIds(value)) }
-            SpeciesFileBuilder.withRepairedIds(copy)
+            SpeciesFileBuilder.withRepairedEvolutions(copy)
         }
         element.isJsonArray -> JsonTrees.array(element.asJsonArray.map(::withRepairedIds))
         else -> element
