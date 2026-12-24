@@ -87,6 +87,8 @@ object GEBItems : PlatformRegistry<Registry<Item>, ResourceKey<Registry<Item>>, 
     val WIND_GEM_CLUSTER = blockItem("wind_gem_cluster", GEBBlocks.WIND_GEM_CLUSTER)
 
     val plates = mutableSetOf<Item>()
+    /** The type of every plate there is, enabled or not: the `multitype` values Arceus can take ([ArceusPlateChoices]). */
+    val plateTypes = mutableSetOf<String>()
     val BLOOD_PLATE = registerPlateItem("ichor_plate", "blood")
     val COSMIC_PLATE = registerPlateItem("galaxy_plate", "cosmic")
     val CRYSTAL_PLATE = registerPlateItem("larimar_plate", "crystal")
@@ -194,6 +196,7 @@ object GEBItems : PlatformRegistry<Registry<Item>, ResourceKey<Registry<Item>>, 
     }
 
     fun registerPlateItem(name: String, type: String): Item {
+        plateTypes += type
         val item : Item = if(megaShowdownIsLoaded()) {
             create(gravelmonResource(name), MegaShowdownCompat.registerPlateItem(type))
         } else heldItem(name, GEBArceusPlateItem(type))

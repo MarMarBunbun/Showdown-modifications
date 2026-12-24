@@ -12,6 +12,7 @@ import com.cobblemon.mod.common.api.habitats.HabitatPools
 import com.cobblemon.mod.common.api.pokedex.Dexes
 import com.cobblemon.mod.common.api.pokedex.entry.DexEntries
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
+import com.cobblemon.mod.common.api.pokemon.feature.SpeciesFeatureAssignments
 import com.cobblemon.mod.common.api.tms.TechnicalMachines
 import com.cobblemon.mod.common.api.types.ElementalTypes
 import com.cobblemon.mod.common.api.types.tera.TeraTypes
@@ -38,6 +39,7 @@ import drai.dev.gravelsextendedbattles.fossils.GEBLootPoolManager
 import drai.dev.gravelsextendedbattles.mixin.accessors.PokemonSpeciesAccessor
 import drai.dev.gravelsextendedbattles.ondemand.OnDemandStartup
 import drai.dev.gravelsextendedbattles.pokedex.GravelmonPokedexResorter
+import drai.dev.gravelsextendedbattles.registries.ArceusPlateChoices
 import drai.dev.gravelsextendedbattles.registries.GEBItems
 import drai.dev.gravelsextendedbattles.starters.GravelmonStarterManager
 import net.minecraft.advancements.critereon.ItemPredicate
@@ -89,6 +91,10 @@ object GravelsExtendedBattles {
         // First of all, so every other listener of the same event already sees the species as loaded (the timing guard of BanListManager).
         PokemonSpecies.observable.subscribe(Priority.HIGHEST) {
             BanListManager.onSpeciesLoaded()
+        }
+        // Loaded right after the species features, whose own observable never fires.
+        SpeciesFeatureAssignments.observable.subscribe(Priority.NORMAL) {
+            ArceusPlateChoices.apply()
         }
         pokemonSpeciesHooks()
         PokemonSpecies.observable.subscribe(Priority.LOWEST) {
