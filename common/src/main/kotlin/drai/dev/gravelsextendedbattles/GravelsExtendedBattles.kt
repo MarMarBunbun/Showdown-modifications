@@ -17,11 +17,13 @@ import com.cobblemon.mod.common.api.types.ElementalTypes
 import com.cobblemon.mod.common.api.types.tera.TeraTypes
 import com.cobblemon.mod.common.client.CobblemonPack
 import com.cobblemon.mod.common.data.StarterDataLoader
+import com.cobblemon.mod.common.platform.events.PlatformEvents
 import dev.architectury.injectables.annotations.ExpectPlatform
 import drai.dev.gravelsextendedbattles.additions.abilities.AbilityChanges
 import drai.dev.gravelsextendedbattles.additions.drops.DropChanges
 import drai.dev.gravelsextendedbattles.additions.preevolutions.PreEvolutionChanges
 import drai.dev.gravelsextendedbattles.additions.evolutions.AdditionalEvolutions
+import drai.dev.gravelsextendedbattles.additions.moves.KnownMoves
 import drai.dev.gravelsextendedbattles.additions.moves.addition.MoveAdditions
 import drai.dev.gravelsextendedbattles.additions.moves.substitution.MoveSubstitution
 import drai.dev.gravelsextendedbattles.additions.moves.substitution.MoveSubstitutions
@@ -133,6 +135,8 @@ object GravelsExtendedBattles {
             if (evolutionCompleteEvent!!.component1().hasLabels("digimon")) evolutionCompleteEvent.component1()
                 .initializeMoveset(true)
         }
+
+        PlatformEvents.SERVER_PLAYER_LOGIN.subscribe(Priority.NORMAL) { KnownMoves.updateStoredPokemon(it.player) }
     }
 
     private fun pokemonSpeciesHooks() {
