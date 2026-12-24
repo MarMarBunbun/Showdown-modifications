@@ -20,6 +20,11 @@ import net.minecraft.world.item.crafting.Ingredient
 import org.apache.commons.lang3.math.NumberUtils
 
 object MoveManager {
+    /** Each move with a variant of an enabled type, to its (first) variant: for the moves Pokemon already know ([KnownMoves]). */
+    @Volatile
+    var knownMoveReplacements: Map<MoveTemplate, MoveTemplate> = emptyMap()
+        private set
+
     /**
      * Swaps each move for its variant of an enabled type (`asteroidbelt` -> `asteroidbeltcosmic`) and takes out every move of a disabled
      * type (Star Shot while Cosmic is off), in every learnset there is.
@@ -30,6 +35,7 @@ object MoveManager {
             .groupBy { it.oldMoveTemplate }
             .mapNotNull { (old, subs) -> old?.let { it to subs.mapNotNull(MoveSubstitution::newMoveTemplate) } }
             .toMap()
+        knownMoveReplacements = replacements.mapNotNull { (old, new) -> new.firstOrNull()?.let { old to it } }.toMap()
         val substitutes = { move: MoveTemplate -> replacements[move] }
         val disabled = { move: MoveTemplate -> isDisabledType(move.elementalType) }
         allLearnsets().forEach { moves ->
